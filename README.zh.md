@@ -14,6 +14,8 @@
 
 版本信息由 [`sdk/include/svn_version.h`](sdk/include/svn_version.h)、[`sdk/include/version.h`](sdk/include/version.h) 和 [`sdk/include/app_version.h`](sdk/include/app_version.h) 定义。
 
+发布历史：[English changelog](CHANGELOG.md) | [简体中文更新日志](CHANGELOG.zh.md)
+
 ## 开发环境
 
 本 SDK 适用于 Windows 上的玄铁 CDK。请在 CDK 中打开 [`project/txw4002a.cdkproj`](project/txw4002a.cdkproj)，并选择可用的 `Debug` 配置。

@@ -12,6 +12,8 @@ This repository contains the Taixin Semiconductor FMAC SDK source and project fi
 - Source revision: SVN `43933`
 - Application version: `0`
 
+Release history: [English changelog](CHANGELOG.md) | [简体中文更新日志](CHANGELOG.zh.md)
+
 ## Development environment
 
 This SDK is intended to be opened and built with XuanTie CDK on Windows. Open [`project/txw4002a.cdkproj`](project/txw4002a.cdkproj) in CDK and select the available `Debug` configuration.
