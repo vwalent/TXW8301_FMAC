@@ -4,15 +4,22 @@ English | [简体中文](README.zh.md)
 
 This repository contains the Taixin Semiconductor FMAC SDK source and project files for the TXW4002A CK803 target. The repository name follows the TXW8301 FMAC product line; the checked-in CDK project and chip configuration identify the target as `txw4002a`.
 
-## Release information
+## Releases
 
-- Version: `v2.4.1.5-43933`
-- SDK version: `2.4.1`
-- Project type: FMAC (`PROJECT_TYPE = 5`)
-- Source revision: SVN `43933`
-- Application version: `0`
+Versioned SDK source snapshots and bilingual release notes are published on
+[GitHub Releases](https://github.com/Taixin-Semiconductor/TXW8301_FMAC/releases).
+Use the immutable annotated tag, rather than this README, as the release
+identity. Tags follow the format `TXW8301_FMAC-v<version>-<source-revision>`.
 
-Release history: [English changelog](CHANGELOG.md) | [简体中文更新日志](CHANGELOG.zh.md)
+- [Latest release](https://github.com/Taixin-Semiconductor/TXW8301_FMAC/releases/latest)
+- [All releases](https://github.com/Taixin-Semiconductor/TXW8301_FMAC/releases)
+- Release history: [English changelog](CHANGELOG.md) | [简体中文更新日志](CHANGELOG.zh.md)
+
+The FMAC project uses `PROJECT_TYPE = 5`. The checked-out SDK, application, and
+source versions are defined by [`sdk/include/version.h`](sdk/include/version.h),
+[`sdk/include/app_version.h`](sdk/include/app_version.h),
+[`sdk/include/svn_version.h`](sdk/include/svn_version.h), and the corresponding
+release tag. They are intentionally not duplicated in this README.
 
 ## Development environment
 
@@ -20,7 +27,7 @@ This SDK is intended to be opened and built with XuanTie CDK on Windows. Open [`
 
 The project includes the FMAC application sources, SDK libraries, compiler support, and packaging utilities. Generated `Obj`, `Lst`, firmware images, and temporary files are excluded by [`.gitignore`](.gitignore).
 
-No firmware build is claimed by this source release until a CDK build is run on a configured Windows toolchain.
+Repository contents alone do not prove a successful firmware build. Run a CDK build on a configured Windows toolchain to validate the checked-out SDK.
 
 ## Repository layout
 
