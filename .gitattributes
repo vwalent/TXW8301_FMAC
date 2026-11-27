@@ -1,2 +1,8 @@
 # Keep repository text portable across Windows and Linux tooling.
 * text=auto eol=lf
+
+# Use Windows line endings for batch scripts and tool configuration files.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.cdkproj text eol=crlf
+*.ini text eol=crlf
