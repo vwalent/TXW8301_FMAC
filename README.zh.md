@@ -4,17 +4,22 @@
 
 本仓库包含泰芯半导体 FMAC SDK 源码及 TXW4002A CK803 工程文件。仓库名称沿用 TXW8301 FMAC 产品线；已提交的 CDK 工程和芯片配置实际标识目标为 `txw4002a`。
 
-## 版本信息
+## 版本发布
 
-- 版本：`v2.4.1.5-47054`
-- SDK 版本：`2.4.1`
-- 工程类型：FMAC（`PROJECT_TYPE = 5`）
-- 来源版本：SVN `47054`
-- 应用版本：`0`
+各版本的 SDK 源码快照及中英文发布说明统一发布在
+[GitHub Releases](https://github.com/Taixin-Semiconductor/TXW8301_FMAC/releases)。
+发布版本以不可变的附注标签为准，不从本 README 判断。标签格式为
+`TXW8301_FMAC-v<版本>-<来源版本>`。
 
-版本信息由 [`sdk/include/svn_version.h`](sdk/include/svn_version.h)、[`sdk/include/version.h`](sdk/include/version.h) 和 [`sdk/include/app_version.h`](sdk/include/app_version.h) 定义。
+- [最新版本](https://github.com/Taixin-Semiconductor/TXW8301_FMAC/releases/latest)
+- [全部版本](https://github.com/Taixin-Semiconductor/TXW8301_FMAC/releases)
+- 发布历史：[English changelog](CHANGELOG.md) | [简体中文更新日志](CHANGELOG.zh.md)
 
-发布历史：[English changelog](CHANGELOG.md) | [简体中文更新日志](CHANGELOG.zh.md)
+FMAC 工程使用 `PROJECT_TYPE = 5`。当前检出代码的 SDK、应用及来源版本由
+[`sdk/include/version.h`](sdk/include/version.h)、
+[`sdk/include/app_version.h`](sdk/include/app_version.h)、
+[`sdk/include/svn_version.h`](sdk/include/svn_version.h) 以及对应的发布标签定义，
+本 README 不再重复这些随版本变化的信息。
 
 ## 开发环境
 
@@ -22,7 +27,7 @@
 
 工程包含 FMAC 应用源码、SDK 库、编译器支持和打包工具。生成的 `Obj`、`Lst`、固件镜像及临时文件已由 [`.gitignore`](.gitignore) 排除。
 
-在配置好 Windows CDK 工具链并实际完成构建前，本源码发布不声明固件构建验证通过。
+仓库内容本身不能证明固件构建成功。请使用配置完整的 Windows CDK 工具链构建当前检出的 SDK，以完成验证。
 
 ## 仓库结构
 
