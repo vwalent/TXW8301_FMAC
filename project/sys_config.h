@@ -15,8 +15,7 @@
 #define K_SWITCH_PWR_PA22
 
 #define K_SINGLE_PIN_SWITCH
-#define RF_PARA_FROM_NOR   //if open it to read parameter from nor in case efuse is not ready
-//when efuse data is ready, close it
+//#define RF_PARA_FROM_NOR   //close it, otherwise pb11 is wrong when not calibed
 
 #ifndef TRV_PILOT
 #define TRV_PILOT 1

@@ -164,7 +164,7 @@ void syscfg_set_default_chanlist()
     }
 }
 
-void syscfg_set_default_val(void)
+void syscfg_set_default_val(uint8 no_flash)
 {
     sysctrl_efuse_mac_addr_calc(sys_cfgs.mac);
     if (IS_ZERO_ADDR(sys_cfgs.mac)) {
@@ -175,9 +175,9 @@ void syscfg_set_default_val(void)
 
     os_snprintf((char *)sys_cfgs.ssid, SSID_MAX_LEN, WIFI_SSID_PREFIX"%02X%02X%02X", sys_cfgs.mac[3], sys_cfgs.mac[4], sys_cfgs.mac[5]);
     os_strcpy(sys_cfgs.passwd, "12345678");
-#ifndef CONFIG_NO_FLASH
-    wpa_passphrase(sys_cfgs.ssid, sys_cfgs.passwd, sys_cfgs.psk);
-#endif
+    if (no_flash == 0) {
+        wpa_passphrase(sys_cfgs.ssid, sys_cfgs.passwd, sys_cfgs.psk);
+    }
 }
 
 void syscfg_check(void)
@@ -279,6 +279,10 @@ int32 wificfg_flush(uint8 ifidx)
     lmac_set_standby(lmacops, sys_cfgs.standby_channel-1, sys_cfgs.standby_period_ms*1000);
     //lmac_set_rxg_offest(wnb->ops, wnb->cfg->rxg_offest);
     lmac_set_cca_for_ce(lmacops, sys_cfgs.cca_for_ce);
+    lmac_set_mcast_txmcs(lmacops, sys_cfgs.mcast_txmcs);
+    lmac_set_mcast_txbw(lmacops, sys_cfgs.mcast_txbw);
+    lmac_set_mcast_clear_chn(lmacops, sys_cfgs.mcast_clearch);
+    lmac_set_mcast_dup_txcnt(lmacops, sys_cfgs.mcast_dupcnt);
     gpio_set_val(DSLEEP_STATE_IND, sys_cfgs.wkio_mode);
     return 0;
 }
@@ -316,6 +320,11 @@ void syscfg_dump(void)
               sys_cfgs.super_pwr_set?sys_cfgs.super_pwr:TX_PWR_SUPER_EN,
               sys_cfgs.dcdc13,
               sys_cfgs.pa_pwrctrl_dis);
+    _os_printf("  mcast_txmcs:%d, mcast_txbw:%d, mcast_clearch:%d, mcast_dupcnt:%d\r\n",
+              sys_cfgs.mcast_txmcs,
+              sys_cfgs.mcast_txbw,
+              sys_cfgs.mcast_clearch,
+              sys_cfgs.mcast_dupcnt);
     _os_printf("  bss_max_idle:%d, beacon_int:%d, dtim_period:%d, aplost_time:%d, auto_sleep_time:%d\r\n",
               sys_cfgs.bss_max_idle,
               sys_cfgs.beacon_int,
@@ -936,6 +945,11 @@ int32 wificfg_set_super_pwr(uint8 super_pwr)
         os_printf("super power = %d\r\n", super_pwr);
     }
     return 0;
+}
+
+int32 wificfg_get_super_pwr()
+{
+    return sys_cfgs.super_pwr;
 }
 
 int32 wificfg_set_repeater_ssid(uint8 *ssid)

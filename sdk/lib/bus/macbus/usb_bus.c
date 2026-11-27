@@ -134,11 +134,13 @@ static uint32 usb_bus_irq(uint32 irq, uint32 param1, uint32 param2, uint32 param
                 ret_val = usb_bus->bus.recv(&usb_bus->bus, usb_bus->rxbuff, param3);
                 if (ret_val) {
                     usb_bus->bus.rxerr++;
+                    #if 0
                     if (ret_val == -ENOMEM) {
                         usb_bus->pending.counter = 1;
                         usb_bus->pd_tick = os_jiffies();
                         break;
                     }
+                    #endif
                 }
             }
             usb_device_wifi_read(usb_bus->dev, usb_bus->rxbuff, USB_BUS_RXBUFF_SIZE);

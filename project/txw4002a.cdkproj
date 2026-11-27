@@ -8,6 +8,9 @@ Board: txw4002a
   <File Name="main.c">
     <FileOption/>
   </File>
+  <File Name="mcast_tx_profile_config.c">
+    <FileOption/>
+  </File>
   <VirtualDirectory Name="csky">
     <VirtualDirectory Name="configs">
       <File Name="../csky/configs/csi_config.h">
@@ -402,6 +405,9 @@ Board: txw4002a
       </VirtualDirectory>
       <VirtualDirectory Name="common">
         <File Name="../sdk/lib/common/common.c">
+          <FileOption/>
+        </File>
+        <File Name="../sdk/lib/common/errlog.c">
           <FileOption/>
         </File>
         <File Name="../sdk/lib/common/string.c">
@@ -1095,7 +1101,7 @@ Board: txw4002a
     </BuildConfig>
   </BuildConfigs>
   <DebugSessions>
-    <watchExpressions>ah_dsleep:1;sizeof(struct dsleep_cfg):1;&amp;__sleep_data_start:1</watchExpressions>
+    <watchExpressions>ah_dsleep:1;sizeof(struct dsleep_cfg):1;&amp;__sleep_data_start:1;pair:1</watchExpressions>
     <memoryExpressions>0x20000000;;;</memoryExpressions>
     <statistics>;;MHZ;;MHZ;;up</statistics>
     <peripheralTabs/>

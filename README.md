@@ -6,10 +6,10 @@ This repository contains the Taixin Semiconductor FMAC SDK source and project fi
 
 ## Release information
 
-- Version: `v2.4.1.5-43933`
+- Version: `v2.4.1.5-47054`
 - SDK version: `2.4.1`
 - Project type: FMAC (`PROJECT_TYPE = 5`)
-- Source revision: SVN `43933`
+- Source revision: SVN `47054`
 - Application version: `0`
 
 Release history: [English changelog](CHANGELOG.md) | [简体中文更新日志](CHANGELOG.zh.md)

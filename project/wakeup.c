@@ -14,6 +14,7 @@ void sys_wakeup_host(void)
         gpio_set_val(PB_0, 1);
     }
     os_printf(KERN_NOTICE"wakeup host ...\r\n");
+    errlog_flush();
 }
 
 void sys_check_wkreason(uint8 type)

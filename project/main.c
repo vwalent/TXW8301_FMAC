@@ -151,12 +151,17 @@ int32 wifi_proc_drvcmd_cust(uint16 cmd_id, uint8 *data, uint32 len, void *hdr)
 
 __init static void sys_cfg_load(void)
 {
-    if (syscfg_init("syscfg", &sys_cfgs, sizeof(sys_cfgs)) == RET_OK) {
+    int32 ret = RET_ERR;
+    uint8 no_flash = 0;
+
+    ret = syscfg_init("syscfg", &sys_cfgs, sizeof(sys_cfgs));
+    if (ret == RET_OK) {
         return;
     }
 
     os_printf("use default params.\r\n");
-    syscfg_set_default_val();
+    no_flash = (ret == -ENXIO) ? 1: 0;
+    syscfg_set_default_val(no_flash);
     syscfg_save();
 }
 
@@ -297,8 +302,8 @@ __init static void sys_wifi_init(void)
 #if WIFI_DHCPC_SUPPORT
     wifi_mgr_enable_dhcpc();
 #endif
-    sys_wifi_start_acs(lmacops);
     sys_wifi_start();
+    sys_wifi_start_acs(lmacops);
 }
 
 __init static void sys_network_init(void)
@@ -480,6 +485,7 @@ __init int main(void)
     syscfg_check();
     sys_event_init(32);
     sys_event_take(0xffffffff, sys_event_hdl, 0);
+    sys_errlog_init(0, 2048);
     sys_atcmd_init();
     sys_wifi_init();
     sys_network_init();

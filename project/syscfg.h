@@ -115,6 +115,9 @@ struct sys_config {
     
     int8   roam_rssi_th;
     uint8  roam_rssi_diff, roam_rssi_int;
+
+    /* v1.6.1 multicast TX parameter names/order, persisted for FMAC. */
+    uint8  mcast_txmcs, mcast_txbw, mcast_clearch, mcast_dupcnt;
 };
 
 struct system_status {
@@ -140,7 +143,7 @@ struct system_status {
 extern struct sys_config sys_cfgs;
 extern struct system_status sys_status;
 
-void syscfg_set_default_val(void);
+void syscfg_set_default_val(uint8 no_flash);
 void syscfg_set_default_chanlist();
 int32 wificfg_flush(uint8 ifidx);
 void syscfg_check(void);
