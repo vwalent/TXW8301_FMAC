@@ -28,7 +28,9 @@
 #include "lib/lmac/lmac.h"
 #include "lib/common/dsleepdata.h"
 #endif
+#include "cust_app.h"
 #include "atcmd.c"
+#include "lwip/inet.h"
 
 static struct os_work main_wk;
 extern uint32_t srampool_start;
@@ -54,7 +56,13 @@ int32 sys_ieee80211_event_cb(uint8 ifidx, uint16 evt, uint32 param1, uint32 para
 
 #ifdef LOW_BAT_WAKEUP
 //注意，用了IOA12做BAT检测，需要将打印串口切一下：将UART_TX_PA31宏打开
-__at_section(".dsleep_data") uint32 *bat_vol_chk_interval;
+// __at_section(".dsleep_data") uint32 *bat_vol_chk_interval;
+struct user_param{
+    uint32 bat_vol_chk_interval;
+    uint32 count;
+};
+char usr_string[100];
+__at_section(".dsleep_data") struct user_param *user_data;
 #endif
 
 __at_section(".dsleep_text") void system_sleep_enter_hook(void){
@@ -69,8 +77,11 @@ __at_section(".dsleep_text") void system_sleep_enter_hook(void){
 
 #ifdef LOW_BAT_WAKEUP
     //ADC采样要300uS, 可以每隔几个保活窗口采样一次，避免功耗上升较明显
-    bat_vol_chk_interval = (uint32 *)sys_sleepdata_request(SYSTEM_SLEEPDATA_ID_USER, sizeof(uint32));
-    *bat_vol_chk_interval = 0;
+    user_data = (struct user_param *)sys_sleepdata_request(SYSTEM_SLEEPDATA_ID_USER, sizeof(struct user_param));
+    user_data->bat_vol_chk_interval = 2;
+    user_data->count = 4;
+    _os_snprintf(usr_string, 100, "bat_vol_chk_interval=%d, count=%d", user_data->bat_vol_chk_interval, user_data->count);
+    dsleep_print(usr_string);
 #endif
 };
 
@@ -102,8 +113,9 @@ __at_section(".dsleep_text") void system_sleep_wakeup_hook(void){
     uint16 bat_vol;
 
     //adc sampling will take about 300uA
-    (*bat_vol_chk_interval) ++;
-    if(*bat_vol_chk_interval == 3){//由于ADC采样会增加保活窗口时间，这里设置3个保活周期查一次电量，也可以根据需要调更久
+    user_data->bat_vol_chk_interval++;
+    user_data->count++;
+    if(user_data->bat_vol_chk_interval == 3){//由于ADC采样会增加保活窗口时间，这里设置3个保活周期查一次电量，也可以根据需要调更久
         dsleep_gpio_set_val(PA_2, 1);
         adkey_init();
         bat_vol = io_input_meas_mv();
@@ -112,7 +124,7 @@ __at_section(".dsleep_text") void system_sleep_wakeup_hook(void){
             cfg->psdata.wk_reason = DSLEEP_WK_REASON_LOW_BAT;
             system_sleep_reset();
         }
-        *bat_vol_chk_interval = 0;
+        user_data->bat_vol_chk_interval = 0;
         dsleep_gpio_set_val(PA_2, 0);
     }
 #endif
@@ -125,8 +137,39 @@ __at_section(".dsleep_text") void system_sleep_wakeup_hook(void){
 }
 #endif
 
+// struct dsleep_cfg *dsleep_cfg_get(void);
+// #include "lib/common/sleep_api.h"
+// #include "hal/gpio.h"
+// #include "lib/lmac/lmac.h"
+// #include "lib/common/dsleepdata.h"
+// void cust_test(void)
+// {
+//     uint16 bat_vol;
+//     uint32 *bat_vol_chk_interval = 0;
+//     struct dsleep_cfg *cfg = dsleep_cfg_get();
+
+//     // //adc sampling will take about 300uA
+//     // (*bat_vol_chk_interval) ++;
+//     // if(*bat_vol_chk_interval == 3){//由于ADC采样会增加保活窗口时间，这里设置3个保活周期查一次电量，也可以根据需要调更久
+//         dsleep_gpio_set_val(PA_2, 1);
+//         adkey_init();
+//         bat_vol = io_input_meas_mv();
+
+//         os_printf("bat_vol=%d\r\n", bat_vol);
+
+//     //     if (bat_vol < 500) {//可以根据需要来修改判断阈值
+//     //         cfg->psdata.wk_reason = DSLEEP_WK_REASON_LOW_BAT;
+//     //         // system_sleep_reset();
+//     //     }
+//     //     *bat_vol_chk_interval = 0;
+//         dsleep_gpio_set_val(PA_2, 0);
+//     // }
+//     //用户可以在这里添加自己的测试代码
+// }
+
 int32 wifi_proc_drvcmd_cust(uint16 cmd_id, uint8 *data, uint32 len, void *hdr)
 {
+    // printf("wifi_proc_drvcmd_cust: cmd_id=0x%x, len=%d\r\n", cmd_id, len);
     /*
        cmd_id: driver cmd id (from host driver).
        data  : cmd data.
@@ -146,6 +189,26 @@ int32 wifi_proc_drvcmd_cust(uint16 cmd_id, uint8 *data, uint32 len, void *hdr)
 
        you can process any driver cmd in this function.
     */
+#ifdef CUST_APP_TRANSP
+    switch (cmd_id) {
+        case HGIC_CMD_SET_CUST_TRANSP:{
+            unsigned char ip_str[16];
+			unsigned int ip_addr = get_unaligned_le32(data);
+            unsigned int port = get_unaligned_le32(data+4);
+            if( len == 8 && data[0] != 0 && port != 0) {
+                os_sprintf(ip_str, IPSTR, IP2STR_N(ip_addr));
+                // printf("HGIC_CMD_SET_CUST_TRANSP: %s:%d\r\n", ip_str, port);
+                // host_cmd_resp(RET_OK, NULL, 0, hdr);
+				app_socket_init(&app_cfg, APP_PROTOCAL_TCP, ip_addr, htons(port));
+                host_cmd_resp(RET_OK, NULL, 0, hdr);
+                return RET_OK;
+            }
+		}
+			break;
+        default:
+            break;
+    }
+#endif
     return -ENOTSUPP;
 }
 
@@ -228,7 +291,27 @@ __init static void sys_wifi_init(void)
     struct lmac_init_param lparam;
     struct ieee80211_initparam param;
 
-    skbpool_init(SKB_POOL_ADDR, (uint32)SKB_POOL_SIZE, 90, 0);
+    /* 第 3 个参数是 skb 池的**最大块数**，它决定了单块平均大小：
+     *   SKB_POOL_SIZE / max
+     * 这块内存是 .bss 之后剩下的全部，PBUF_POOL_SIZE 每加一块就少 1516B。
+     *
+     * 26-10-27 第二轮教训（很重要）：
+     *   上一版取 36 块，实测出现 `Send to netdev error,ret:-1` —— 那是
+     *   alloc_skb() 返回 NULL 被 ethernetif 转成 ERR_MEM。**块数不够发**。
+     *   这个错误反过来证明了一件事：一次 tcp_output 确实把几十帧灌进了
+     *   LMAC 的待发队列（否则 36 个 skb 不可能被吃光）。所以 skb 池必须按
+     *   "最坏情况下队列里能压多少帧"来定，而不是按平均速率算。
+     *
+     * 26-11-02 定稿：PBUF_POOL 回到 48 块（配合 TCP_WND 32 段），
+     *   链接实测 SKB_POOL = 716800 - (412472 + 92424 + 10240 + 51200 + 65536)
+     *                    = 84928B。
+     *   取 38 块 -> 2235B/块，装 1514B 满帧后余 721B，很宽松。
+     *   （44 段窗口那版取 42 块只有 1724B/块，正是因为 bss 多吃掉 12.5KB；
+     *     回到 32 段后池子整体变大，块数不必再加。）
+     *
+     * ⚠ 每次改 PBUF_POOL_SIZE，这里都要按 SKB_POOL_SIZE/max >= 1600 复核；
+     *   单块小于 1514B 会直接装不下满帧 -> 空口收包/发包失败 -> "莫名其妙掉速"。 */
+    skbpool_init(SKB_POOL_ADDR, (uint32)SKB_POOL_SIZE, 38, 0);
     os_memset(&lparam, 0, sizeof(lparam));
     lparam.rxbuf = WIFI_RX_BUFF_ADDR;
     lparam.rxbuf_size = WIFI_RX_BUFF_SIZE;
@@ -318,12 +401,40 @@ __init static void sys_network_init(void)
     /*register wifi netif: w0*/
     ndev = (struct netdev *)dev_get(HG_WIFI0_DEVID);
     if (ndev) {
-        ipaddr.addr  = sys_cfgs.ipaddr;
+        struct netif *nif;
+
+        /* 双板用同一份固件，sys_cfgs 默认地址两边都是 10.10.10.1，若不区分角色
+         * 会撞地址、ARP 互相顶掉，表现为"能关联但 ping 不通"。
+         * AP 走配置里的地址（客户可改），STA 固定到 .2 以便双板压测。
+         * 量产若只烧单角色，把下面的 STA 分支改回 sys_cfgs.ipaddr 即可。 */
+        if (MODE_IS_AP(sys_cfgs.wifi_mode))
+            ipaddr.addr  = sys_cfgs.ipaddr;
+        else
+            ipaddr.addr  = 0x020A0A0A;   /* 10.10.10.2 */
         netmask.addr = sys_cfgs.netmask;
         gw.addr      = sys_cfgs.gw_ip;
         lwip_netif_add(ndev, "w0", &ipaddr, &netmask, &gw);
         lwip_netif_set_default(ndev);
-        if (sys_cfgs.dhcpc_en) {
+
+        /* 双板互 ping / 静态 IP 排查的第一现场：这里打的是真正写进 netif 的值。
+         * sys_cfgs 会被三处改掉 —— 上电从 flash 读回旧配置、DHCPC_DONE 事件回写、
+         * AT 设置，所以"我以为配的是 x.x.x.x"和"实际生效的 IP"经常不是一回事，
+         * 必须以这行日志为准。 */
+        nif = netif_find("w0");
+        if (nif) {
+            os_printf("netif w0: mode=%s ip="IPSTR" mask="IPSTR" gw="IPSTR"\r\n",
+                      MODE_IS_AP(sys_cfgs.wifi_mode) ? "AP" : "STA",
+                      IP2STR_N(nif->ip_addr.addr),
+                      IP2STR_N(nif->netmask.addr),
+                      IP2STR_N(nif->gw.addr));
+        }
+
+        /* AP 模式不要启 DHCP client：AP 自己就是地址源，对着自己的 BSS 发
+         * DISCOVER 没人应答只会白白重试；更糟的是万一周围有别的 DHCP server
+         * 应答了，DHCPC_DONE 会把 sys_cfgs.ipaddr 覆盖成租约地址（auto_save=1
+         * 还会存进 flash），下次上电 AP 的地址就"自己变了"，
+         * 外在表现就是 STA ping AP 一直超时。 */
+        if (sys_cfgs.dhcpc_en && !MODE_IS_AP(sys_cfgs.wifi_mode)) {
             sys_status.dhcpc_done = 0;
             lwip_netif_set_dhcp2("w0", 1);
         }
@@ -445,6 +556,10 @@ static void sys_print_dbgnet(uint32 *buff, uint32 size)
 static void sys_dbginfo_print(void)
 {
     static int8 print_interval = 0;
+    // flash_earse_temp();
+#ifdef LOW_BAT_WAKEUP
+    struct user_param * user_d;
+#endif
 #if 0
     static uint32 _print_buf[256];
 #else
@@ -460,6 +575,10 @@ static void sys_dbginfo_print(void)
         sys_print_dbgtime(_print_buf, sizeof(_print_buf));
         sys_print_dbgnet(_print_buf, sizeof(_print_buf));
         print_interval = 0;
+#ifdef LOW_BAT_WAKEUP
+        user_d = (struct user_param *)sys_sleepdata_get(SYSTEM_SLEEPDATA_ID_USER);
+        os_printf("bat_vol_chk_interval: %lu, count: %lu\r\n", user_d->bat_vol_chk_interval, user_d->count);
+#endif
     }
 }
 
@@ -471,6 +590,8 @@ static int32 sys_main_loop(struct os_work *work)
 #if (WIFI_STA_SUPPORT || WIFI_WNBSTA_SUPPORT) && SYS_NETWORK_SUPPORT
     sys_dhcpc_check();
 #endif
+
+    // cust_test();
 
     /*run again after 1000 ms.*/
     os_run_work_delay(&main_wk, 1000);

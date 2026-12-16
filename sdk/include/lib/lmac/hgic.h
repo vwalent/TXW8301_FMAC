@@ -253,6 +253,9 @@ enum hgic_cmd {
     HGIC_CMD_SET_AMPDU_EN           =  202,
     HGIC_CMD_SET_DUP_1M             =  203,
     HGIC_CMD_GET_SUPER_PWR          =  213,
+#ifdef CUST_APP_TRANSP
+    HGIC_CMD_SET_CUST_TRANSP         =  0xFDE9,
+#endif
 };
 
 struct hgic_mcast_txparam {

@@ -9,6 +9,9 @@
 /project/*.map
 /project/*.hex
 /project/*.ihex
+/project/.cache/*
+/project/.cdk/*
+/.workbuddy/*
 
 # CDK workspace and build-generated files
 /project/.cache/
@@ -28,6 +31,9 @@
 # Temporary configuration and precompile files
 /project/*.bak
 /project/*.setcfg
+/project/*.cdkws
+/project/*.mk
+/project/*.modify.bat
 
 # Editor, OS, and diagnostic noise
 *.log

@@ -863,6 +863,12 @@ Board: txw4002a
     <File Name="events.c">
       <FileOption/>
     </File>
+    <File Name="cust_app.h">
+      <FileOption/>
+    </File>
+    <File Name="cust_app.c">
+      <FileOption/>
+    </File>
   </VirtualDirectory>
   <MonitorProgress>
     <DebugLaunch>50</DebugLaunch>

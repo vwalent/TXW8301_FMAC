@@ -260,6 +260,13 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
     }
 
     if (ret) {
+        /* 失败计数 + 限流。
+         * 原来每失败一次打一行，30 秒里能刷出几十行，把别的信息全冲掉了，
+         * 而且它本身不致命：返回 ERR_MEM 后 tcp_output 会把该段留在 unsent，
+         * 下一轮重试，数据不丢。改成"第一次打、之后每 200 次再打一次"，
+         * 既能看出有没有、有多少，又不污染串口。 */
+        static u32_t tx_err_cnt;
+        tx_err_cnt++;
         switch(ret){ //转换成lwip自定义的error
             case -ENOMEM:
                 ret = ERR_MEM;
@@ -269,7 +276,9 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
                 break;
         }
 
-        printf("Send to netdev error,ret:%d\n", ret);
+        if ((tx_err_cnt == 1) || ((tx_err_cnt % 200) == 0)) {
+            printf("Send to netdev error,ret:%d (total=%d)\n", ret, (int)tx_err_cnt);
+        }
         return ret;
     }
 
@@ -299,14 +308,20 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
  * @return a pbuf filled with the received packet (including MAC header)
  *         NULL on memory error
  */
+/* === 收包诊断计数器（由 lwiperf 结束时的 [diag] rx_frames/pbuf_fail 打印） ===
+ * 关键背景：下面 pbuf_alloc 失败的分支只调 lwip_printf()，而 lwipopts.h
+ * 在非 LWIP_DEBUG 下把它定义成 do{}while(0) 空宏 —— 也就是说
+ * "PBUF_POOL 打空 -> 整帧丢弃"这件事在网络栈里完全静默，一点日志都没有。
+ * 排吞吐问题时这是最容易漏掉的丢包点，所以单独暴露成全局计数。 */
+u32_t lwip_eth_rx_frames = 0;   /* 成功拿到 pbuf 并向上交付的帧数 */
+u32_t lwip_eth_pbuf_fail = 0;   /* PBUF_POOL 分配失败、整帧被丢的次数 */
+
 static struct pbuf *
 low_level_input(struct netif *netif, void *data, u32_t data_len)
 {
     struct pbuf *p, *q;
-    //int i = 10;
-    /* Obtain the size of the packet and put it into the "len"
-       variable. */
     u32_t len  = data_len;
+    u32_t off  = 0;     /* 跨 pbuf 时源数据的偏移，原实现漏了这一步 */
 
 #if ETH_PAD_SIZE
     len += ETH_PAD_SIZE; /* allow room for Ethernet padding */
@@ -327,7 +342,8 @@ low_level_input(struct netif *netif, void *data, u32_t data_len)
         /* We iterate over the pbuf chain until we have read the entire
          * packet into the pbuf. */
         for (q = p; q != NULL; q = q->next) {
-            hw_memcpy((u8_t *)q->payload, (u8_t *)data, q->len);
+            hw_memcpy((u8_t *)q->payload, (u8_t *)data + off, q->len);
+            off += q->len;
         }
 
         MIB2_STATS_NETIF_ADD(netif, ifinoctets, p->tot_len);
@@ -343,9 +359,11 @@ low_level_input(struct netif *netif, void *data, u32_t data_len)
 #endif
 
         LINK_STATS_INC(link.recv);
+        lwip_eth_rx_frames++;
     } else {
         //drop packet();
         lwip_printf("pbuf malloc failed! drop packet\n");
+        lwip_eth_pbuf_fail++;
         LINK_STATS_INC(link.memerr);
         LINK_STATS_INC(link.drop);
         MIB2_STATS_NETIF_INC(netif, ifindiscards);

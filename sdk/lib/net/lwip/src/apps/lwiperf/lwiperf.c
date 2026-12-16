@@ -56,10 +56,65 @@
 #include "lwip/inet.h"
 #include "lwip/ip_addr.h"
 
+/* 直接读 SRAM 堆的剩余量。MEM_LIBC_MALLOC=1 时 lwIP 的 PBUF_RAM 走
+ * _os_malloc -> sysheap_alloc(&sram_heap)，也就是这块 50KB 的堆
+ * （sys_config.h: SYS_HEAP_SIZE = 50*1024，SYS_STA_MAX=8）。
+ * 它是"窗口能真正装下多少段"的物理上限，比 TCP_SND_BUF 这个名义值更硬。 */
+#include "lib/heap/sysheap.h"
+
 #include <string.h>
 
 /* Currently, only TCP is implemented */
 #if LWIP_TCP && LWIP_CALLBACK_API
+
+/* === 吞吐诊断计数（定义在 netif/ethernetif.c 与 api/tcpip.c） ===
+ * 这三个值是区分"吞吐到底被谁卡住"的唯一手段，因为三种丢包路径全都静默：
+ *   lwip_eth_pbuf_fail  : low_level_input 里 pbuf_alloc(PBUF_POOL) 失败，整帧丢弃。
+ *                         -> PBUF_POOL_SIZE 不够，或与 TCPIP_MBOX_SIZE 倒挂。
+ *   lwip_tcpip_inpkt_drop: tcpip_inpkt 的 mbox trypost 失败 / msg 池耗尽，整帧丢弃。
+ *                         -> tcpip 线程被压制或 mbox 太浅。
+ *   lwip_eth_rx_frames  : 成功收上来的帧数，配 bytes_transferred 可换算平均帧长，
+ *                         用来判断对端实际发的是满 MSS 段还是被切碎的小段。
+ * 判读（跑一次 30s iperf，看这行增量）：
+ *   pbuf_fail 涨  -> 加 PBUF_POOL（每加 1 块 .bss +1516B，必须同步降 skbpool 块数）
+ *   inpkt_drop 涨 -> 加 mbox / 提 tcpip 线程优先级
+ *   两个都不涨    -> 软件栈已不是瓶颈，撞的是空口本身（带宽/MCS/AMPDU 聚合） */
+extern u32_t lwip_eth_rx_frames;
+extern u32_t lwip_eth_pbuf_fail;
+extern u32_t lwip_tcpip_inpkt_drop;
+
+/* 测速开始时的计数基线，报告时打印增量 */
+static u32_t diag_base_rx, diag_base_pbuf, diag_base_drop;
+
+static void lwiperf_diag_snapshot(void)
+{
+    diag_base_rx    = lwip_eth_rx_frames;
+    diag_base_pbuf  = lwip_eth_pbuf_fail;
+    diag_base_drop  = lwip_tcpip_inpkt_drop;
+}
+
+static void lwiperf_diag_report(u32_t bytes, int is_server)
+{
+    u32_t rx = lwip_eth_rx_frames - diag_base_rx;
+    /* avg_frame 只在 server(接收方向) 才有意义：
+     *   server 侧 bytes_transferred 是收到的 TCP 载荷字节，rx_frames 是收到的空口帧数，
+     *   两者相除就是真实平均帧长（满 MSS 时约 1455~1514B）。
+     * client(发送方向) 侧 bytes_transferred 是**发出**的字节，而 rx_frames 只是对端
+     *   回过来的 ACK 帧（每 2 个满段 1 个），相除会得到 2900B 这种超过以太网
+     *   最大帧长的荒谬值。那里改打 ACK 比（data:ack 约 2:1 为正常）。 */
+    if (is_server) {
+        os_printf("[diag] rx_frames=%d pbuf_fail=%d inpkt_drop=%d avg_frame=%dB\n",
+                  rx,
+                  lwip_eth_pbuf_fail - diag_base_pbuf,
+                  lwip_tcpip_inpkt_drop - diag_base_drop,
+                  rx ? (bytes / rx) : 0);
+    } else {
+        os_printf("[diag] rx_ack_frames=%d pbuf_fail=%d inpkt_drop=%d (tx mode, avg_frame n/a)\n",
+                  rx,
+                  lwip_eth_pbuf_fail - diag_base_pbuf,
+                  lwip_tcpip_inpkt_drop - diag_base_drop);
+    }
+}
 
 /** Specify the idle timeout (in seconds) after that the test fails */
 #ifndef LWIPERF_TCP_MAX_IDLE_SEC
@@ -349,8 +404,40 @@ lwiperf_tcp_client_send_more(lwiperf_state_tcp_t *conn)
         }
     } while (send_more);
 
+    /* 每秒报告。字段都是 pcb 里的标量，不做链表遍历（26-10-27 教训：
+     * 遍历 unacked/unsent 得到的 un/us 与 snd_buf/窗口读数互相矛盾，
+     * snd_queuelen 还会打印出 65535 这种 u16 下溢值，口径不可靠，已删除）。
+     *   buf  = tcp_sndbuf()，发送缓冲剩余字节。恒 0 = 应用已把缓冲写满，
+     *          速率完全由 ACK 回程与空口决定，再调大 SND_BUF 没有意义。
+     *   wnd  = 对端通告窗口 / 历史最大值。
+     *   cwnd = 拥塞窗口。长期等于 SND_BUF 说明拥塞控制没有介入（空口没丢包）。 */
     if (TIME_AFTER(os_jiffies(), conn->tick_record + os_msecs_to_jiffies(1000))) {
-        os_printf("lwiperf test: %dKB/s\r\n", (conn->bytes_transferred - conn->xfer_record) >> 10);
+        struct tcp_pcb *dp = conn->conn_pcb;
+        /* 这一行是用来区分"零窗口停等"和"窗口开满但空口只发 1 帧"的，
+         * 两组可能各自对应完全不同的修法，必须一次分开：
+         *
+         *   snd  = pcb->snd_buf，已写入未确认的真实字节。
+         *   wnd  = 对端通告的窗口 / 历史最大值。若 cur 恒 0 而 max 是 64240，
+         *          说明对端把接收窗口通告成 0 了。
+         *   rcv  = 本端通告给对端的接收窗口（server 方向才看这个）。
+         *   pb   = pcb->persist_backoff。**这是决定性字段**：
+         *          pb != 0  -> lwIP 已经进入 zero-window persist，确认对端零窗口，
+         *                      此时每 RTT 只能靠探测挤 1 段出去，速率 = MSS/RTT。
+         *          pb == 0  -> 根本没进 persist，那 wnd=0 就是我这个读数的口径问题，
+         *                      不能再拿它推理。
+         *   st   = pcb->state（1 = ESTABLISHED）。用来排除"读到的不是活跃 pcb"。
+         *   heap = sram_heap 剩余，确认 50KB 堆没被 PBUF_RAM 吃干。 */
+        os_printf("lwiperf test: %dKB/s buf=%d snd=%d wnd=%d/%d cwnd=%d rcv=%d pb=%d st=%d heap=%dKB\r\n",
+                  (conn->bytes_transferred - conn->xfer_record) >> 10,
+                  (int)tcp_sndbuf(dp),
+                  (int)dp->snd_buf,
+                  (int)dp->snd_wnd,
+                  (int)dp->snd_wnd_max,
+                  (int)dp->cwnd,
+                  (int)dp->rcv_wnd,
+                  (int)dp->persist_backoff,
+                  (int)dp->state,
+                  (int)(sysheap_freesize(&sram_heap) >> 10));
         conn->xfer_record = conn->bytes_transferred;
         conn->tick_record = os_jiffies();
     }
@@ -435,6 +522,12 @@ lwiperf_tx_start_impl(const ip_addr_t *remote_ip, u16_t remote_port, lwiperf_set
     tcp_sent(newpcb, lwiperf_tcp_client_sent);
     tcp_poll(newpcb, lwiperf_tcp_poll, 2U);
     tcp_err(newpcb, lwiperf_tcp_err);
+    /* 原版 lwiperf 从不关 Nagle。send_more 的循环是"写满 snd_buf 就退出"，
+     * 退出时最后一段往往不满 MSS；Nagle 会把它扣在队列里等下一个 ACK，
+     * 而 lwiperf 恰恰是靠 tcp_sent 回调续写的 —— 于是形成
+     * "最后一段等 ACK、ACK 等最后一段"的空转，每个窗口白丢一个 RTT。
+     * 测吞吐的场景没有理由聚包，直接关掉。 */
+    tcp_nagle_disable(newpcb);
 
     ip_addr_copy(remote_addr, *remote_ip);
 
@@ -638,6 +731,7 @@ lwiperf_tcp_accept(void *arg, struct tcp_pcb *newpcb, err_t err)
     conn->base.related_master_state = &s->base;
     conn->conn_pcb = newpcb;
     conn->time_started = sys_now();
+    lwiperf_diag_snapshot();   /* 每次新连接都重取基线，重复跑 iperf 不必重启 server */
     conn->report_fn = s->report_fn;
     conn->report_arg = s->report_arg;
 
@@ -884,12 +978,14 @@ static void  hgic_lwiperf_report_callback(void *arg, enum lwiperf_report_type re
                   bandwidth_kbitpsec >> 3, ms_duration,
                   ip4_addr1(remote_addr), ip4_addr2(remote_addr),
                   ip4_addr3(remote_addr), ip4_addr4(remote_addr));
+        lwiperf_diag_report(bytes_transferred, 1);
         return;
     } else if (report_type == LWIPERF_TCP_DONE_CLIENT) {
         os_printf("TCP Client test done,xfer speed:%dKB/s,use time:%dms,server IP:"IPSTR"\n",
                   bandwidth_kbitpsec >> 3, ms_duration,
                   ip4_addr1(remote_addr), ip4_addr2(remote_addr),
                   ip4_addr3(remote_addr), ip4_addr4(remote_addr));
+        lwiperf_diag_report(bytes_transferred, 0);
     } else if (report_type == LWIPERF_TCP_ABORTED_LOCAL_DATAERROR) {
         os_printf("%s:Error,can not connect to peer\n", __FUNCTION__);
     } else if (report_type == LWIPERF_TCP_ABORTED_LOCAL) {

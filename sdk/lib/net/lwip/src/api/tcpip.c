@@ -236,6 +236,12 @@ tcpip_thread_poll_one(void)
  * @param inp the network interface on which the packet was received
  * @param input_fn input function to call
  */
+/* 收包投递失败计数（由 lwiperf 结束时的 [diag] inpkt_drop 字段打印）。
+ * 原来这里直接 printf：23 字节走 115200 同步串口约 2ms，而这段代码就在
+ * wifi 收包回调里 —— 丢一帧打一行，打完又错过更多帧，是吞吐雪崩的放大器。
+ * 改成全局计数 + 每千次打一行，既能看出有没有丢，又不干扰收包节奏。 */
+u32_t lwip_tcpip_inpkt_drop = 0;
+
 err_t
 tcpip_inpkt(struct pbuf *p, struct netif *inp, netif_input_fn input_fn)
 {
@@ -253,6 +259,11 @@ tcpip_inpkt(struct pbuf *p, struct netif *inp, netif_input_fn input_fn)
 
     msg = (struct tcpip_msg *)memp_malloc(MEMP_TCPIP_MSG_INPKT);
     if (msg == NULL) {
+        /* 池比 mbox 还浅时走这里，原来完全静默 */
+        if ((++lwip_tcpip_inpkt_drop % 1000) == 1) {
+            printf("tcpip_inpkt: no msg memp, drop %u frames\r\n",
+                   (unsigned)lwip_tcpip_inpkt_drop);
+        }
         return ERR_MEM;
     }
 
@@ -262,7 +273,10 @@ tcpip_inpkt(struct pbuf *p, struct netif *inp, netif_input_fn input_fn)
     msg->msg.inp.input_fn = input_fn;
     if (sys_mbox_trypost(&tcpip_mbox, msg) != ERR_OK) {
         memp_free(MEMP_TCPIP_MSG_INPKT, msg);
-        printf("Send to mbox failed!\n");
+        if ((++lwip_tcpip_inpkt_drop % 1000) == 1) {
+            printf("tcpip_inpkt: mbox full, drop %u frames (raise TCPIP_MBOX_SIZE)\r\n",
+                   (unsigned)lwip_tcpip_inpkt_drop);
+        }
         return ERR_MEM;
     }
     return ERR_OK;
