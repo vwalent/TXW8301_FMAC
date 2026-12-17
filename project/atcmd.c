@@ -199,6 +199,16 @@ static const struct hgic_atcmd static_atcmds[] = {
     { "AT+AP_PSMODE", sys_wifi_atcmd_ap_psmode },
     { "AT+DSLEEP", sys_wifi_atcmd_dsleep },
 #endif
+
+#ifdef CUST_UART_TRANSP
+    { "AT+UART_P2P", sys_atcmd_uart_p2p },
+#endif
+#ifdef CUST_APP_TRANSP
+    { "AT+CUSTAPP", sys_atcmd_custapp },
+#endif
+#ifdef CUST_UART_ETH
+    { "AT+UART_ETH", sys_atcmd_uart_eth },
+#endif
 };
 
 __init void sys_atcmd_init(void)

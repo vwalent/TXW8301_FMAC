@@ -1,5 +1,7 @@
-#ifndef __SYS_PROJECT_CONFIG_H__
-#define __SYS_PROJECT_CONFIG_H__
+#ifndef __SYS_PROJECT_CONFIG_H__
+
+#define __SYS_PROJECT_CONFIG_H__
+
 #define MACBUS_SDIO
 //#define MACBUS_USB
 //#define MACBUS_UART
@@ -10,17 +12,22 @@
 #define UARTBUS_DEV_BAUDRATE   115200            //波特率范围57600~400k
 #define WIFIMGR_FRM_TYPE    WIFIMGR_FRM_TYPE_RAW //串口默认用RAW数据类型，如果需要用Nonos驱动接口，注释掉这个宏
 #define WIFI_DHCPC_SUPPORT  0                    //如果串口用RAW,就把DHCPC关掉，否现串口会有乱码出现
+//#define CUST_UART_ETH       1                    //串口透传的以太网模式
+//#define WIFIMGR_FRM_TYPE    WIFIMGR_FRM_TYPE_ETHER //串口透传的以太网模式
 #endif
 
 #define CONFIG_SLEEP             //默认支持SLEEP
 #define WIFI_PSALIVE_SUPPORT 1   //默认支持标准协议的psmode2（服务器保活）
 #define WIFI_PSCONNECT_SUPPORT 1 //默认支持PSCONNECT（不连接状态时休眠和发起连接周期进行）
 #define WIFI_REPEATER_SUPPORT 0  //中继模式默认关掉的
+#define CONFIG_NO_FLASH          //设置不挂flash时跳过默认参数中计算psk的耗时过程，需要确保主控会进行设置
 
-//#define ERRLOG_ENABLE 1		 //errlog写到flash
+//#define ERRLOG_ENABLE 1		 //errlogåå°flash
 
 /* fmac enable lwip */
-//#define SYS_NETWORK_SUPPORT 1  //用LWIP的话需要打开
+#define SYS_NETWORK_SUPPORT 1  //用LWIP的话需要打开
+//#define CUST_UART_TRANSP   1   //串口透传的TCP模式
+#define CUST_APP_TRANSP     1  //串口透传的TCP模式，和CUST_UART_TRANSP冲突，只能开一个
 //#define LWIP_RAW            1  //LWIP默认关掉的
 
 //#define SYS_STA_MAX (31)       //不打开这个宏，最大支持8sta；打开则最大支持31 sta；不能支持更多sta了
@@ -36,5 +43,7 @@
                                  //对于sdio和usb等接口，可以通过驱动打开，就不用开这个宏；
 
 
-
-#endif
+
+
+#endif
+

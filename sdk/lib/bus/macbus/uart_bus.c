@@ -34,9 +34,17 @@
 #include "lib/net/utils.h"
 #include "lib/umac/wifi_mgr.h"
 
+#ifdef CUST_UART_ETH
+#include "cust_app.h"
+#endif
 #include "syscfg.h"
 
 #define UART_BUS_RX_BUF_SIZE (4096)
+#ifdef CUST_UART_ETH
+#define UART_BUFF_OFFSET (14) // 14 bytes for ether header
+#else
+#define UART_BUFF_OFFSET (0)
+#endif
 
 struct mac_bus_uart {
     struct mac_bus bus;
@@ -58,6 +66,104 @@ struct mac_bus_uart {
 };
 
 #ifdef MACBUS_UART
+
+#ifdef CUST_APP_TRANSP
+#include "cust_app.h"
+#endif
+
+#ifdef CUST_UART_TRANSP
+
+#include "lwip/sockets.h"
+#include "lib/atcmd/libatcmd.h"
+
+enum uart_p2p_protol {
+    UART_P2P_NOR = 0,
+    UART_P2P_TCP = 1,
+    UART_P2P_UDP = 2,
+    UART_P2P_MAX,
+};
+
+struct uart_p2p_config {
+    enum uart_p2p_protol protol;
+    struct sockaddr_in target_addr;
+    int socket_fd;
+};
+
+struct uart_p2p_config uart_p2p_cfg = {
+    .protol = UART_P2P_NOR,
+    .target_addr = {
+        .sin_family = AF_INET,
+        .sin_addr.s_addr = 0,
+        .sin_port = 0,
+    },
+    .socket_fd = -1,
+};
+
+void uart_bus_socket_init(struct uart_p2p_config * sys_up2p_cfg, uint16 protol, in_addr_t ta_addr, in_port_t ta_port)
+{
+    // Initialize the socket for TCP or UDP communication
+    if (sys_up2p_cfg->protol != protol || \
+        sys_up2p_cfg->target_addr.sin_addr.s_addr != ta_addr || \
+        sys_up2p_cfg->target_addr.sin_port != ta_port) {
+            if (sys_up2p_cfg->socket_fd >= 0) {
+                close(sys_up2p_cfg->socket_fd);
+                sys_up2p_cfg->socket_fd = -1;
+                os_printf("Change the protol to %d, close the old socket\r\n", uart_p2p_protol);
+            }
+            sys_up2p_cfg->protol = protol;
+            sys_up2p_cfg->target_addr.sin_addr.s_addr = ta_addr;
+            sys_up2p_cfg->target_addr.sin_port = ta_port;
+    }
+
+    if (protol == UART_P2P_NOR) {
+        // No socket needed for normal UART operation
+        os_printf("UART_P2P is in normal mode, no socket created\r\n");
+    } else if (protol == UART_P2P_TCP) {
+        sys_up2p_cfg->socket_fd = socket(AF_INET, SOCK_STREAM, 0);
+        if (sys_up2p_cfg->socket_fd < 0) {
+            os_printf("TCP socket creation failed\r\n");
+        }
+        if (connect(sys_up2p_cfg->socket_fd, (struct sockaddr *)&sys_up2p_cfg->target_addr, sizeof(sys_up2p_cfg->target_addr)) < 0) {
+            os_printf("TCP connect failed\r\n");
+            close(sys_up2p_cfg->socket_fd);
+            sys_up2p_cfg->socket_fd = -1;
+        }
+    } else if (protol == UART_P2P_UDP) {
+        sys_up2p_cfg->socket_fd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (sys_up2p_cfg->socket_fd < 0) {
+            os_printf("UDP socket creation failed\r\n");
+        }
+    } else  {
+        os_printf("Invalid protol specified\r\n");
+    }
+}
+
+int32 sys_atcmd_uart_p2p(const char *cmd, char *argv[], uint32 argc)
+{
+    if (argc == 1 && argv[0][0] == '?') {
+        if (uart_p2p_cfg.protol != UART_P2P_NOR) {
+            atcmd_printf("%s,target ip addr:%s,port:%d\r\n", uart_p2p_cfg.protol == UART_P2P_TCP ? "TCP" : "UDP", inet_ntoa(uart_p2p_cfg.target_addr.sin_addr.s_addr), uart_p2p_cfg.target_addr.sin_port);
+        } else {
+            atcmd_printf("UART_P2P is in normal mode\r\n");
+        }
+        atcmd_ok;
+    } else if (argc == 3) {
+        if (os_atoi(argv[0]) < UART_P2P_MAX) {
+            uart_bus_socket_init(&uart_p2p_cfg, os_atoi(argv[0]), inet_addr(argv[1]), htons(os_atoi(argv[2])));
+            atcmd_ok;
+        } else {
+            atcmd_err("Invalid protol. Usage: AT+UART_P2P=<protol:0|NOR,1|TCP,2|UDP>,<ip>,<port> / AT+UART_P2P=?\r\n");
+        }
+    } else if(argv[0][0] == UART_P2P_NOR) {
+        uart_bus_socket_init(&uart_p2p_cfg, UART_P2P_NOR, 0, 0);
+        atcmd_ok;
+    } else {
+        atcmd_err("Invalid arguments. Usage: AT+UART_P2P=<protol:0|NOR,1|TCP,2|UDP>,<ip>,<port> / AT+UART_P2P=?\r\n");
+    }
+    return 0;
+}
+#endif
+
 static void uart_bus_task(void *args)
 {
     int32  count;
@@ -71,19 +177,38 @@ static void uart_bus_task(void *args)
                 (uart_bus->stop_pos - uart_bus->rb.rpos) :
                 (uart_bus->rb.qsize - uart_bus->rb.rpos + uart_bus->stop_pos);
         if (count > 0) {
-            buf = os_malloc(count);
+            int32 datalen = count;                          /* 环里真正的数据字节数 */
+            int32 framelen = datalen + UART_BUFF_OFFSET;    /* 整帧 = 14B 以太头 + 数据 */
+            buf = os_malloc(framelen);
+#ifdef CUST_UART_ETH
+            ether_packet(buf, UART_BUFF_OFFSET);
+#endif
             if (buf) {
                 if (uart_bus->stop_pos > uart_bus->rb.rpos) {
-                    hw_memcpy(buf, uart_bus->rxbuff + uart_bus->rb.rpos, count);
+                    hw_memcpy(buf + UART_BUFF_OFFSET, uart_bus->rxbuff + uart_bus->rb.rpos, datalen);
                 } else {
                     part = uart_bus->rb.qsize - uart_bus->rb.rpos;
-                    hw_memcpy(buf, uart_bus->rxbuff + uart_bus->rb.rpos, part);
-                    hw_memcpy(buf + part, uart_bus->rxbuff, uart_bus->stop_pos);
+                    hw_memcpy(buf + UART_BUFF_OFFSET, uart_bus->rxbuff + uart_bus->rb.rpos, part);
+                    hw_memcpy(buf + UART_BUFF_OFFSET + part, uart_bus->rxbuff, uart_bus->stop_pos);
                 }
-                uart_bus->bus.recv(&uart_bus->bus, buf, count);
-                os_free(buf);
+#ifdef CUST_APP_TRANSP
+                if (sys_status.dhcpc_done == 1 && app_cfg.protocal != APP_PROTOCAL_NOR && app_cfg.socket_fd >= 0) {
+                    /* 移交所有权给 app_tx 队列：发送与 os_free 由 app_tx_task 完成。
+                     * 队列满返回非 0，buf 未移交，走下面本地 os_free 丢帧。 */
+                    if (app_tx_submit(buf, framelen, os_free, NULL) == 0) {
+                        buf = NULL;
+                    }
+                } else {
+                    uart_bus->bus.recv(&uart_bus->bus, buf, framelen);
+                }
+#else
+                uart_bus->bus.recv(&uart_bus->bus, buf, framelen);
+#endif
+                if (buf) {
+                    os_free(buf);
+                }
             }
-            uart_bus->rb.rpos = RB_NPOS(&uart_bus->rb, rpos, count);
+            uart_bus->rb.rpos = RB_NPOS(&uart_bus->rb, rpos, datalen);
         }
     }
 }
@@ -141,7 +266,7 @@ static int uart_bus_write(struct mac_bus *bus, uint8 *buff, int len)
     struct mac_bus_uart *uart_bus = container_of(bus, struct mac_bus_uart, bus);
     ASSERT(uart_bus->uart);
     os_mutex_lock(&uart_bus->lock, osWaitForever);
-    uart_puts(uart_bus->uart, buff, len);
+    uart_puts(uart_bus->uart, buff + UART_BUFF_OFFSET, len - UART_BUFF_OFFSET);
     delay_us(10*24*1000000/UARTBUS_DEV_BAUDRATE); // 24Bytes
     os_mutex_unlock(&uart_bus->lock);
     return RET_OK;

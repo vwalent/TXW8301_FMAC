@@ -58,6 +58,9 @@ extern void mac_bus_sdio_detach(struct mac_bus *bus);
 extern void mac_bus_usb_detach(struct mac_bus *bus);
 extern void mac_bus_gmac_detach(struct mac_bus *bus);
 extern void mac_bus_spi_detach(struct mac_bus *bus);
+#ifdef CUST_UART_TRANSP
+extern int32 sys_atcmd_uart_p2p(const char *cmd, char *argv[], uint32 argc);
+#endif
 
 #define MACBUS_IS_BUSY(bus)         (bus)->ioctl(bus, MACBUS_IOCTL_IS_BUSY, 0, 0)
 #define MACBUS_BOOTDL(bus, bootdl)  (bus)->ioctl(bus, MACBUS_IOCTL_BOOTDL_FLAG, bootdl, 0)
